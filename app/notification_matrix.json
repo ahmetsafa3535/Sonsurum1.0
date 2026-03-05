@@ -1,0 +1,10 @@
+{
+  "engineers": [
+    {"name": "Ahmet Atcı", "email": "ahmet.atci@johnsonelectric.com"},
+    {"name": "Mustafa Karapınar", "email": "mustafa.karapinar@johnsonelectric.com"}
+  ],
+  "projects": {
+    "ZF eAxle": ["ahmet.atci@johnsonelectric.com"],
+    "AGS Platform": ["ahmet.atci@johnsonelectric.com"]
+  }
+}

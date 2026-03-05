@@ -1,0 +1,135 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Manuel Review - Helix QAC</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+</head>
+<body class="bg-slate-50 font-sans overflow-hidden">
+    <div class="flex h-screen">
+        <aside class="w-64 bg-slate-900 text-white p-6 flex flex-col shadow-2xl shrink-0">
+            <h1 class="text-xl font-black text-blue-400 mb-8 uppercase tracking-widest">Helix Review</h1>
+            <nav class="space-y-4 flex-1 overflow-y-auto">
+                <a href="/" class="flex items-center space-x-3 text-gray-400 hover:text-white p-2 transition">
+                    <i data-lucide="layout-dashboard"></i><span>Dashboard</span>
+                </a>
+                <div class="pt-4 border-t border-slate-800">
+                    <p class="text-[10px] font-black text-gray-500 uppercase mb-4 tracking-widest uppercase">Dosyalar</p>
+                    <div id="fileList" class="space-y-1"></div>
+                </div>
+            </nav>
+        </aside>
+
+        <main class="flex-1 flex flex-col overflow-hidden bg-white">
+            <header class="p-6 border-b bg-white shadow-sm space-y-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-2xl font-black text-slate-800 uppercase tracking-tighter">İnceleme Ekranı</h2>
+                    <div class="flex items-center space-x-3">
+                        <label class="text-[10px] font-black text-gray-400 uppercase tracking-widest">Çalışılan Proje:</label>
+                        <select id="projectSelect" class="p-2 border-2 border-blue-50 rounded-lg font-bold text-xs bg-gray-50 outline-none focus:border-blue-500">
+                            {% for project in projects %}
+                                <option value="{{ project.id }}">{{ project.name }}</option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                </div>
+                <div class="flex space-x-3">
+                    <input type="text" id="folderPathInput" placeholder="C:/Klasör/Yolu/..." 
+                           class="flex-1 p-3 border-2 border-gray-50 rounded-xl outline-none focus:border-blue-500 font-bold text-sm bg-gray-50">
+                    <button onclick="scanFolder()" class="bg-blue-600 text-white px-6 py-3 rounded-xl font-black uppercase text-xs shadow-lg hover:bg-blue-700 transition">Klasörü Tara</button>
+                </div>
+            </header>
+
+            <div id="codeContainer" class="flex-1 overflow-auto p-10 font-mono text-sm hidden"></div>
+        </main>
+    </div>
+
+    <div id="issueModal" class="hidden fixed inset-0 bg-slate-900/60 flex items-center justify-center backdrop-blur-sm z-50 p-4">
+        <div class="bg-white p-10 rounded-[40px] w-full max-w-md shadow-2xl border border-gray-100">
+            <h3 class="text-2xl font-black mb-1 text-slate-800 uppercase tracking-tighter">Hata Bildir</h3>
+            <p id="lineLabel" class="text-[10px] text-red-500 font-black mb-8 uppercase tracking-widest"></p>
+            <div class="space-y-4">
+                <input id="ruleId" type="text" placeholder="Kural ID (MISRA 10.1)" class="w-full p-4 border-2 border-gray-50 rounded-2xl font-bold outline-none">
+                <select id="severity" class="w-full p-4 border-2 border-gray-50 rounded-2xl font-bold outline-none bg-gray-50">
+                    <option value="High">High</option><option value="Medium">Medium</option><option value="Low">Low</option>
+                </select>
+                <textarea id="desc" rows="3" placeholder="Hata detayı..." class="w-full p-4 border-2 border-gray-50 rounded-2xl font-bold outline-none"></textarea>
+                <div class="flex justify-end space-x-4 pt-4">
+                    <button onclick="closeModal()" class="text-gray-400 font-black text-xs uppercase hover:text-gray-600 transition">Vazgeç</button>
+                    <button onclick="submitIssue()" class="px-8 py-4 bg-red-600 text-white rounded-2xl font-black text-xs uppercase shadow-xl hover:bg-red-700 transition">Kaydet</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        lucide.createIcons();
+        let selectedLine = null;
+        let currentFilePath = "";
+
+        async function scanFolder() {
+            const path = document.getElementById('folderPathInput').value;
+            const res = await fetch('/api/list-files', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({path: path})
+            });
+            const data = await res.json();
+            if(data.status === "success") {
+                const list = document.getElementById('fileList');
+                list.innerHTML = data.files.map(f => `
+                    <div onclick="loadFile('${f.path}', '${f.name}')" class="p-2 text-xs font-bold text-gray-400 hover:bg-slate-800 hover:text-blue-400 cursor-pointer rounded-lg transition truncate">
+                        ${f.name}
+                    </div>
+                `).join('');
+            } else { alert(data.message); }
+        }
+
+        async function loadFile(path, name) {
+            currentFilePath = path;
+            const res = await fetch('/api/read-file', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({path: path})
+            });
+            const data = await res.json();
+            if(data.status === "success") {
+                const container = document.getElementById('codeContainer');
+                container.innerHTML = data.content.map((line, i) => `
+                    <div class="flex hover:bg-blue-50/50 group transition py-0.5" onclick="openIssueModal(${i+1})">
+                        <span class="w-12 text-gray-300 text-right pr-4 border-r border-gray-100 mr-4 font-bold text-xs">${i+1}</span>
+                        <span class="text-slate-700 whitespace-pre">${line.replace(/</g, "&lt;").replace(/>/g, "&gt;")}</span>
+                        <span class="ml-auto opacity-0 group-hover:opacity-100 text-red-500 font-black text-[9px] uppercase pr-2 cursor-pointer transition">+ Hata Bildir</span>
+                    </div>
+                `).join('');
+                container.classList.remove('hidden');
+            }
+        }
+
+        function openIssueModal(line) {
+            selectedLine = line;
+            document.getElementById('lineLabel').innerText = `SATIR ${line} ÜZERİNDE TESPİT`;
+            document.getElementById('issueModal').classList.remove('hidden');
+        }
+
+        function closeModal() { document.getElementById('issueModal').classList.add('hidden'); }
+
+        async function submitIssue() {
+            const res = await fetch('/api/add-issue', {
+                method: 'POST',
+                headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({
+                    project_id: document.getElementById('projectSelect').value,
+                    rule_id: document.getElementById('ruleId').value,
+                    file_path: currentFilePath,
+                    line_number: selectedLine,
+                    severity: document.getElementById('severity').value,
+                    description: document.getElementById('desc').value
+                })
+            });
+            if(res.ok) { alert("Hata ilgili projeye kaydedildi!"); closeModal(); }
+        }
+    </script>
+</body>
+</html>
